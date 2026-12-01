@@ -50,6 +50,15 @@ class TestGithubController(UnitTest):
 
         self.assertNotIn("commit_message", parameters)
 
+    def test_load_default_parameters_skips_when_unset(self):
+        config = MagicMock()
+        config.github_default_parameters = None
+        controller = GithubController(MagicMock(), config, MagicMock())
+
+        parameters = controller._load_default_parameters({"head_commit": {"message": "Fix the list"}})
+
+        self.assertEqual({}, parameters)
+
     def test_get_json_value(self):
         mock_config = MagicMock()
         controller = GithubController(MagicMock(), MagicMock(), mock_config)
