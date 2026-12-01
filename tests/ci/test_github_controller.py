@@ -21,6 +21,35 @@ from tests.framework.unit_test import UnitTest
 
 class TestGithubController(UnitTest):
 
+    def test_load_default_parameters_limits_length(self):
+        config = MagicMock()
+        config.github_default_parameters = "commit_message:head_commit.message[5]\ncommit:head_commit.id"
+        controller = GithubController(MagicMock(), config, MagicMock())
+        payload = {"head_commit": {"message": "abcdefghij", "id": "abc123"}}
+
+        parameters = controller._load_default_parameters(payload)
+
+        self.assertEqual("abcde", parameters["commit_message"])
+        self.assertEqual("abc123", parameters["commit"])
+
+    def test_load_default_parameters_keeps_short_value(self):
+        config = MagicMock()
+        config.github_default_parameters = "commit_message:head_commit.message[50]"
+        controller = GithubController(MagicMock(), config, MagicMock())
+
+        parameters = controller._load_default_parameters({"head_commit": {"message": "Fix the list"}})
+
+        self.assertEqual("Fix the list", parameters["commit_message"])
+
+    def test_load_default_parameters_ignores_non_numeric_suffix(self):
+        config = MagicMock()
+        config.github_default_parameters = "commit_message:head_commit.message[abc]"
+        controller = GithubController(MagicMock(), config, MagicMock())
+
+        parameters = controller._load_default_parameters({"head_commit": {"message": "Fix the list"}})
+
+        self.assertNotIn("commit_message", parameters)
+
     def test_get_json_value(self):
         mock_config = MagicMock()
         controller = GithubController(MagicMock(), MagicMock(), mock_config)
