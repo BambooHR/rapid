@@ -31,7 +31,9 @@ from rapid.lib.modules import WorkflowModule
 logger = logging.getLogger("rapid")
 
 # A trailing [n] on a webhook path caps the stored string at n characters.
+# pipeline_parameters.value is VARCHAR(4000), so no string is stored past this.
 _PARAMETER_LENGTH = re.compile(r"\[(\d+)\]$")
+_PARAMETER_VALUE_MAX = 4000
 
 
 class GithubController(Injectable):
@@ -98,8 +100,11 @@ class GithubController(Injectable):
                     if limit:
                         key = key[:limit.start()]
                     value = self._get_json_value(request_json, key)
-                    if isinstance(value, str) and limit:
-                        value = value[:int(limit.group(1))]
+                    if isinstance(value, str):
+                        length = _PARAMETER_VALUE_MAX
+                        if limit:
+                            length = min(int(limit.group(1)), _PARAMETER_VALUE_MAX)
+                        value = value[:length]
                     if parameter and value:
                         parameters[parameter] = value
                 except Exception:  # pylint: disable=broad-except

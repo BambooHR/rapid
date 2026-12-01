@@ -50,6 +50,37 @@ class TestGithubController(UnitTest):
 
         self.assertNotIn("commit_message", parameters)
 
+    def test_load_default_parameters_allows_zero_length(self):
+        config = MagicMock()
+        config.github_default_parameters = "commit_message:head_commit.message[0]\ncommit:head_commit.id"
+        controller = GithubController(MagicMock(), config, MagicMock())
+
+        parameters = controller._load_default_parameters({"head_commit": {"message": "abcdefghij", "id": "abc123"}})
+
+        self.assertNotIn("commit_message", parameters)
+        self.assertEqual("abc123", parameters["commit"])
+
+    def test_load_default_parameters_leaves_non_strings(self):
+        config = MagicMock()
+        config.github_default_parameters = "additions:stats.additions[2]\nfiles:head_commit.files[2]"
+        controller = GithubController(MagicMock(), config, MagicMock())
+        files = [{"filename": "a.py"}]
+
+        parameters = controller._load_default_parameters({"stats": {"additions": 12345}, "head_commit": {"files": files}})
+
+        self.assertEqual(12345, parameters["additions"])
+        self.assertIs(files, parameters["files"])
+
+    def test_load_default_parameters_caps_at_4000_characters(self):
+        config = MagicMock()
+        config.github_default_parameters = "commit_message:head_commit.message[5000]\nbody:head_commit.body"
+        controller = GithubController(MagicMock(), config, MagicMock())
+
+        parameters = controller._load_default_parameters({"head_commit": {"message": "a" * 4000, "body": "b" * 4000}})
+
+        self.assertEqual("a" * 4000, parameters["commit_message"])
+        self.assertEqual("b" * 4000, parameters["body"])
+
     def test_load_default_parameters_skips_when_unset(self):
         config = MagicMock()
         config.github_default_parameters = None
