@@ -14,6 +14,7 @@
  limitations under the License.
 """
 import logging
+import re
 
 from functools import wraps
 
@@ -28,6 +29,11 @@ from rapid.lib.framework.injectable import Injectable
 from rapid.lib.modules import WorkflowModule
 
 logger = logging.getLogger("rapid")
+
+# A trailing [n] on a webhook path caps the stored string at n characters.
+# pipeline_parameters.value is VARCHAR(4000), so no string is stored past this.
+_PARAMETER_LENGTH = re.compile(r"\[(\d+)\]$")
+_PARAMETER_VALUE_MAX = 4000
 
 
 class GithubController(Injectable):
@@ -90,9 +96,17 @@ class GithubController(Injectable):
                     tmp = parameter_string.strip().split(':')
                     parameter = tmp[0]
                     key = tmp[1]
+                    limit = _PARAMETER_LENGTH.search(key)
+                    if limit:
+                        key = key[:limit.start()]
                     value = self._get_json_value(request_json, key)
+                    if isinstance(value, str):
+                        length = _PARAMETER_VALUE_MAX
+                        if limit:
+                            length = min(int(limit.group(1)), _PARAMETER_VALUE_MAX)
+                        value = value[:length]
                     if parameter and value:
-                        parameters[parameter] = self._get_json_value(request_json, key)
+                        parameters[parameter] = value
                 except Exception:  # pylint: disable=broad-except
                     pass
         return parameters
