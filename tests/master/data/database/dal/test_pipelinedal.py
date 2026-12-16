@@ -25,6 +25,8 @@ except:
 from mock.mock import Mock, patch
 
 from rapid.workflow.data.dal.pipeline_dal import PipelineDal
+from rapid.workflow.data.models import PipelineParameters
+from rapid.ci.data.models import Vcs
 
 
 class TestPipelineDal(UnitTest):
@@ -155,5 +157,92 @@ class TestPipelineDal(UnitTest):
         self.assertEqual("Running clients have been canceled and pipeline canceled.", self.dal.cancel_pipeline_instance(12345)['message'])
 
         self.mock_constants.cancel_worker.assert_called_with(mock_pipeline_instance.action_instances[0].serialize())
+
+    def _start_with_parameters(self, session, parameters, vcs_id=None):
+        with patch('rapid.workflow.data.dal.pipeline_dal.PipelineInstance') as pipeline_instance, \
+                patch.object(self.dal, '_setup_pipeline'):
+            pipeline_instance.return_value = Mock(id=99)
+            self.dal._process_pipeline(5, vcs_id, {'parameters': parameters}, session)
+
+    def test_process_pipeline_links_commit_found_through_pipeline_vcs(self):
+        """
+        @rapid-unit Workflow:Start Pipeline Instance:Should link the commit of a run started without a vcs id
+        """
+        session = Mock()
+        sha = 'cce010af12' + '0' * 30
+        self.dal.ci_module.get_vcs_by_pipeline_id.return_value = Vcs(id=1, pipeline_id=5).serialize()
+
+        self._start_with_parameters(session, {'commit': sha})
+
+        self.dal.ci_module.get_vcs_by_pipeline_id.assert_called_once_with(5, session=session)
+        self.dal.ci_module.create_git_commit.assert_called_once_with(sha, 1, pipeline_instance_id=99, session=session)
+
+    def test_process_pipeline_links_commit_with_given_vcs_id(self):
+        """
+        @rapid-unit Workflow:Start Pipeline Instance:Should link the commit to the vcs id passed by a push
+        """
+        session = Mock()
+        sha = 'a' * 40
+
+        self._start_with_parameters(session, {'commit': sha}, vcs_id=7)
+
+        self.dal.ci_module.get_vcs_by_pipeline_id.assert_not_called()
+        self.dal.ci_module.create_git_commit.assert_called_once_with(sha, 7, pipeline_instance_id=99, session=session)
+
+    def test_process_pipeline_skips_commit_link_when_pipeline_has_no_vcs(self):
+        """
+        @rapid-unit Workflow:Start Pipeline Instance:Should not link a commit when the pipeline has no vcs
+        """
+        self.dal.ci_module.get_vcs_by_pipeline_id.return_value = None
+
+        self._start_with_parameters(Mock(), {'commit': 'b' * 40})
+
+        self.dal.ci_module.create_git_commit.assert_not_called()
+
+    def test_process_pipeline_skips_head_without_lookup_or_log(self):
+        """
+        @rapid-unit Workflow:Start Pipeline Instance:Should skip HEAD quietly without looking up the vcs
+        """
+        with self.assertNoLogs('rapid', level='INFO'):
+            self._start_with_parameters(Mock(), {'commit': 'HEAD'})
+
+        self.dal.ci_module.get_vcs_by_pipeline_id.assert_not_called()
+        self.dal.ci_module.create_git_commit.assert_not_called()
+
+    def test_process_pipeline_skips_and_logs_commit_link_when_value_is_not_a_sha(self):
+        """
+        @rapid-unit Workflow:Start Pipeline Instance:Should log and not link a commit value that is not a full sha
+        """
+        for value in ['abc123', '0' * 40, 12345]:
+            with self.subTest(value=value):
+                with self.assertLogs('rapid', level='INFO') as logs:
+                    self._start_with_parameters(Mock(), {'commit': value})
+                self.assertIn(repr(value), logs.output[0])
+
+        self.dal.ci_module.get_vcs_by_pipeline_id.assert_not_called()
+        self.dal.ci_module.create_git_commit.assert_not_called()
+
+    def test_process_pipeline_links_uppercase_sha_as_lowercase(self):
+        """
+        @rapid-unit Workflow:Start Pipeline Instance:Should link an uppercase sha in lowercase
+        """
+        session = Mock()
+        self.dal.ci_module.get_vcs_by_pipeline_id.return_value = Vcs(id=1, pipeline_id=5).serialize()
+
+        self._start_with_parameters(session, {'commit': 'ABCDEF' + 'a' * 34})
+
+        self.dal.ci_module.create_git_commit.assert_called_once_with('abcdef' + 'a' * 34, 1, pipeline_instance_id=99, session=session)
+
+    def test_process_pipeline_saves_other_parameters_after_commit(self):
+        """
+        @rapid-unit Workflow:Start Pipeline Instance:Should keep saving parameters after the commit parameter
+        """
+        session = Mock()
+        self.dal.ci_module.get_vcs_by_pipeline_id.return_value = Vcs(id=1, pipeline_id=5).serialize()
+
+        self._start_with_parameters(session, {'commit': 'e' * 40, 'branch': 'main'})
+
+        saved = [call.args[0] for call in session.add.call_args_list if isinstance(call.args[0], PipelineParameters)]
+        self.assertEqual(['commit', 'branch'], [parameter.parameter for parameter in saved])
         
 
