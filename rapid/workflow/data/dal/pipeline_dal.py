@@ -45,7 +45,7 @@ from rapid.workflow.data.models import Action, Pipeline, Stage, Workflow, Pipeli
 
 logger = logging.getLogger("rapid")
 
-_COMMIT_SHA = re.compile(r'[0-9a-f]{40}', re.IGNORECASE)
+_COMMIT_SHA = re.compile(r'[0-9a-f]{40}')
 
 
 class PipelineDal(GeneralDal, Injectable):

@@ -205,7 +205,7 @@ class TestPipelineDal(UnitTest):
         """
         self.dal.ci_module.get_vcs_by_pipeline_id.return_value = Vcs(id=1, pipeline_id=5).serialize()
 
-        for value in ['HEAD', 'abc123', 12345]:
+        for value in ['HEAD', 'abc123', 'A' * 40, 12345]:
             with self.subTest(value=value):
                 self._start_with_parameters(Mock(), {'commit': value})
 
