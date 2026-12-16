@@ -14,6 +14,8 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 from mock.mock import Mock
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
 
 from rapid.ci.data.commit_dal import CommitDal
 from rapid.ci.data.models import Commit, PipelineInstanceCommit
@@ -45,3 +47,38 @@ class TestCommitDal(UnitTest):
         commits = self._added(session, Commit)
         self.assertEqual([('d' * 40, 1)], [(commit.commit_identifier, commit.vcs_id) for commit in commits])
         self.assertEqual(1, len(self._added(session, PipelineInstanceCommit)))
+
+    def _database(self):
+        database = create_engine('sqlite://')
+        for model in (Commit, PipelineInstanceCommit):
+            model.__table__.create(database)
+        return database
+
+    def _linked_commits(self, session, pipeline_instance_id):
+        return [(commit.commit_identifier, commit.vcs_id) for commit in session.query(Commit)
+                .join(PipelineInstanceCommit, PipelineInstanceCommit.commit_id == Commit.id)
+                .filter(PipelineInstanceCommit.pipeline_instance_id == pipeline_instance_id)]
+
+    def test_create_git_commit_persists_link_to_new_commit(self):
+        database = self._database()
+
+        with Session(database) as session:
+            CommitDal().create_git_commit('d' * 40, 1, pipeline_instance_id=99, in_session=session)
+            session.commit()
+
+        with Session(database) as session:
+            self.assertEqual([('d' * 40, 1)], self._linked_commits(session, 99))
+
+    def test_create_git_commit_persists_link_to_existing_commit(self):
+        database = self._database()
+        with Session(database) as session:
+            session.add(Commit(commit_identifier='c' * 40, vcs_id=1))
+            session.commit()
+
+        with Session(database) as session:
+            CommitDal().create_git_commit('c' * 40, 1, pipeline_instance_id=99, in_session=session)
+            session.commit()
+
+        with Session(database) as session:
+            self.assertEqual(1, session.query(Commit).count())
+            self.assertEqual([('c' * 40, 1)], self._linked_commits(session, 99))

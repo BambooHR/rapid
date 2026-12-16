@@ -46,6 +46,8 @@ from rapid.workflow.data.models import Action, Pipeline, Stage, Workflow, Pipeli
 logger = logging.getLogger("rapid")
 
 _COMMIT_SHA = re.compile(r'[0-9a-f]{40}')
+# GitHub sends this as the "after" sha of a push that deletes a branch.
+_DELETED_BRANCH_SHA = '0' * 40
 
 
 class PipelineDal(GeneralDal, Injectable):
@@ -249,13 +251,18 @@ class PipelineDal(GeneralDal, Injectable):
         return {"message": "Invalid Pipeline, or inactive pipeline"}
 
     def _link_commit_via_pipeline_vcs(self, commit_identifier, pipeline_id, pipeline_instance_id, session):
-        # CIHub sends the literal "HEAD" when the pipeline has no repository, so only a full sha is linked.
-        if not isinstance(commit_identifier, str) or not _COMMIT_SHA.fullmatch(commit_identifier):
+        # CIHub sends the literal "HEAD" when the pipeline has no repository, which is expected and not logged.
+        if commit_identifier == "HEAD":
+            return
+        sha = commit_identifier.lower() if isinstance(commit_identifier, str) else None
+        if sha is None or not _COMMIT_SHA.fullmatch(sha) or sha == _DELETED_BRANCH_SHA:
+            logger.info("Not linking a commit to pipeline instance %s of pipeline %s: commit %r is not a full sha",
+                        pipeline_instance_id, pipeline_id, commit_identifier)
             return
         vcs = self.ci_module.get_vcs_by_pipeline_id(pipeline_id, session=session)
         if vcs is None:
             return
-        self.ci_module.create_git_commit(commit_identifier, vcs.id, pipeline_instance_id=pipeline_instance_id, session=session)
+        self.ci_module.create_git_commit(sha, vcs.id, pipeline_instance_id=pipeline_instance_id, session=session)
 
     def cancel_pipeline_instance(self, pipeline_instance_id):
         for session in get_db_session():

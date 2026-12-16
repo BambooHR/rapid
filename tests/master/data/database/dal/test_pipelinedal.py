@@ -199,18 +199,39 @@ class TestPipelineDal(UnitTest):
 
         self.dal.ci_module.create_git_commit.assert_not_called()
 
-    def test_process_pipeline_skips_commit_link_when_value_is_not_a_sha(self):
+    def test_process_pipeline_skips_head_without_lookup_or_log(self):
         """
-        @rapid-unit Workflow:Start Pipeline Instance:Should not link a commit value that is not a full sha
+        @rapid-unit Workflow:Start Pipeline Instance:Should skip HEAD quietly without looking up the vcs
         """
-        self.dal.ci_module.get_vcs_by_pipeline_id.return_value = Vcs(id=1, pipeline_id=5).serialize()
-
-        for value in ['HEAD', 'abc123', 'A' * 40, 12345]:
-            with self.subTest(value=value):
-                self._start_with_parameters(Mock(), {'commit': value})
+        with self.assertNoLogs('rapid', level='INFO'):
+            self._start_with_parameters(Mock(), {'commit': 'HEAD'})
 
         self.dal.ci_module.get_vcs_by_pipeline_id.assert_not_called()
         self.dal.ci_module.create_git_commit.assert_not_called()
+
+    def test_process_pipeline_skips_and_logs_commit_link_when_value_is_not_a_sha(self):
+        """
+        @rapid-unit Workflow:Start Pipeline Instance:Should log and not link a commit value that is not a full sha
+        """
+        for value in ['abc123', '0' * 40, 12345]:
+            with self.subTest(value=value):
+                with self.assertLogs('rapid', level='INFO') as logs:
+                    self._start_with_parameters(Mock(), {'commit': value})
+                self.assertIn(repr(value), logs.output[0])
+
+        self.dal.ci_module.get_vcs_by_pipeline_id.assert_not_called()
+        self.dal.ci_module.create_git_commit.assert_not_called()
+
+    def test_process_pipeline_links_uppercase_sha_as_lowercase(self):
+        """
+        @rapid-unit Workflow:Start Pipeline Instance:Should link an uppercase sha in lowercase
+        """
+        session = Mock()
+        self.dal.ci_module.get_vcs_by_pipeline_id.return_value = Vcs(id=1, pipeline_id=5).serialize()
+
+        self._start_with_parameters(session, {'commit': 'ABCDEF' + 'a' * 34})
+
+        self.dal.ci_module.create_git_commit.assert_called_once_with('abcdef' + 'a' * 34, 1, pipeline_instance_id=99, session=session)
 
     def test_process_pipeline_saves_other_parameters_after_commit(self):
         """
